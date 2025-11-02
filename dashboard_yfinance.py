@@ -5,6 +5,7 @@
 # Title/subtitle updated for SEED.
 
 import io, datetime as dt
+import re
 from typing import Dict, List, Optional, Tuple
 import numpy as np, pandas as pd
 import plotly.express as px, plotly.graph_objects as go
@@ -332,17 +333,37 @@ with st.sidebar:
     fetch_tsx = st.checkbox("Fetch TSX benchmarks", value=True)
     start_date = st.date_input("History start", value=(pd.Timestamp.today() - pd.Timedelta(days=550))).strftime("%Y-%m-%d")
 
-# Hardcoded portfolio definition for demonstration
-portfolio_definition = {
-    "Information Technology": {
-        "SHOP.TO": 100,
-        "CSU.TO": 50,
-    },
-    "Financials": {
-        "RY.TO": 200,
-        "TD.TO": 300,
-    },
-}
+def extract_ticker(text):
+    if not isinstance(text, str):
+        return None
+    match = re.search(r'\(XTSE:([A-Z\.-]+)\)', text)
+    if match:
+        return match.group(1) + ".TO"
+    return None
+
+uploaded_file = st.sidebar.file_uploader("Upload your portfolio", type=["xlsx"])
+
+portfolio_definition = {}
+if uploaded_file:
+    xls = pd.ExcelFile(uploaded_file)
+    for sheet_name in xls.sheet_names:
+        df = pd.read_excel(xls, sheet_name)
+
+        # Identify sector rows and stock rows
+        df['ticker_symbol'] = df.iloc[:, 1].apply(extract_ticker)
+        sector_rows = df[df.iloc[:, 0].notna() & df.iloc[:, 1].isna()]
+
+        current_sector = None
+        for i, row in df.iterrows():
+            if i in sector_rows.index:
+                current_sector = row.iloc[0]
+                portfolio_definition[current_sector] = {}
+            elif current_sector and pd.notna(row['ticker_symbol']) and pd.notna(row['Quantity']):
+                portfolio_definition[current_sector][row['ticker_symbol']] = row['Quantity']
+
+# If no file is uploaded, use a default message
+if not portfolio_definition:
+    st.info("Please upload an Excel file to see your portfolio.")
 
 portfolio_series, sector_series, holdings_table = load_portfolio_from_yfinance(portfolio_definition, start_date)
 
